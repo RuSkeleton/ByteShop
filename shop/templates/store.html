@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ByteShop — комплектующие</title><link rel="stylesheet" href="/static/style.css">
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{session.csrf}}">{% endmacro %}
+<header><nav><a href="/" class="logo"><b>↗</b> ByteShop</a><a href="/">Каталог</a>
+{% if session.uid %}<a href="/cart">Корзина · {{cart.values()|sum}}</a><form method="post" action="/logout">{{csrf()}}<button>Выйти</button></form>
+{% else %}<a href="/register">Регистрация</a><a class="btn" href="/login">Войти</a>{% endif %}</nav></header>
+<main>
+{% for msg in get_flashed_messages() %}<p role="status">{{msg}}</p>{% endfor %}
+{% if view=="catalog" %}
+<section><h1>Каталог</h1><form action="/"><input type="search" aria-label="Поиск" name="q" value="{{q}}" placeholder="Название или категория"><button>Найти</button></form></section>
+<div class="grid">
+{% for sku,(name,kind,price) in products.items() %}
+<article><svg aria-hidden="true"><use href="/static/parts.svg#p{{(catalog.keys()|list).index(sku)}}"/></svg>
+<small>{{kind}}</small><h2>{{name}}</h2>
+<form method="post" action="/cart/{{sku}}">{{csrf()}}<strong>{{price|money}}</strong><button>В корзину</button></form></article>
+{% else %}<p>Ничего не найдено</p>{% endfor %}</div>
+{% elif view in ("login","register") %}
+<form class="panel" method="post">{{csrf()}}
+<h1>{{"Вход" if view=="login" else "Регистрация"}}</h1>
+<label>Почта<input type="email" name="email" required></label>
+<label>Пароль<input type="password" name="password" minlength="8" maxlength="128" placeholder="От 8 символов" required></label>
+<button>{{"Войти" if view=="login" else "Создать аккаунт"}}</button></form>
+{% elif view=="cart" %}
+<h1>Корзина</h1>
+{% for sku,count in cart.items() %}
+<form class="line" method="post" action="/cart/{{sku}}">{{csrf()}}<strong>{{catalog[sku][0]}}</strong>
+<input type="number" aria-label="Количество" min="0" max="9" value="{{count}}" name="quantity" required>
+<button>Обновить</button><b>{{(catalog[sku][2]*count)|money}}</b></form>
+{% else %}<p>Корзина пуста</p><a href="/">Вернуться в каталог →</a>{% endfor %}
+{% if cart %}<form class="panel" method="post" action="/checkout">{{csrf()}}<small>Для удаления товара укажите 0</small><h2>Итого {{amount|money}}</h2>
+<label>Адрес доставки<input name="address" minlength="5" maxlength="120" required></label><button>Оформить заказ</button></form>{% endif %}
+{% else %}<div class="panel"><h1>Заказ №{{order}}</h1><p>Заказ оформлен</p>
+{% for sku,count in items.items() %}<p>{{catalog[sku][0]}} × {{count}}</p>{% endfor %}<strong>{{paid|money}}</strong><p>{{address}}</p></div>{% endif %}
+</main><footer>ByteShop / Учебный магазин · Без оплаты и доставки</footer></html>

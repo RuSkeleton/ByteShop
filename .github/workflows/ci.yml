@@ -1,0 +1,96 @@
+name: ByteShop
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+env:
+  DEMO: ${{ github.head_ref || github.ref_name }}
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: ruff check .
+      - name: Unit tests and coverage
+        run: |
+          args=(tests/unit)
+          if [[ "$DEMO" == demo/coverage ]]; then args=(tests/unit/test_rules.py -k email); fi
+          if [[ "$DEMO" == demo/unit ]]; then args+=(demo/failure.py); fi
+          python -m pytest "${args[@]}" --junitxml=reports/unit.xml --cov=shop.rules --cov-report=term-missing --cov-report=html:reports/coverage --cov-report=xml:reports/coverage.xml --cov-fail-under=80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-coverage
+          path: reports
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: bandit -r shop -lll -f json -o reports/bandit.json
+      - run: pip-audit -r requirements.txt -f json -o reports/audit.json
+      - name: Check security policy
+        run: python demo/policy.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security
+          path: reports
+  integration:
+    needs: [unit, security]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: python -m pytest tests/integration --cov=shop --cov-report=term-missing --cov-report=html:reports/coverage --cov-fail-under=80 --junitxml=reports/integration.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: integration
+          path: reports
+  e2e:
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: playwright install --with-deps chromium --only-shell
+      - run: python -m pytest tests/e2e --junitxml=reports/playwright.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright
+          path: reports
+  build:
+    needs: e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: zip -r byteshop.zip shop requirements.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: byteshop.zip
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - run: unzip -t byteshop.zip && sha256sum byteshop.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate
+          path: |
+            byteshop.zip
+            SHA256SUMS
+  required:
+    if: always()
+    needs: [unit, security, integration, e2e, build, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all jobs
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length == 6 and all(. == "success")' <<< "$RESULTS"
